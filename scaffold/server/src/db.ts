@@ -36,6 +36,7 @@ export async function ensureIndexes(): Promise<void> {
       await Promise.all([
         db.collection('messages').createIndex({ workspace: 1, contact: 1, occurredAt: 1 }),
         db.collection('outbox').createIndex({ workspace: 1, status: 1 }),
+        db.collection('outbox').createIndex({ status: 1, nextAttemptAt: 1 }),
         db.collection('conversations').createIndex({ workspace: 1, lastActivityAt: -1 }),
         db.collection('events_log').createIndex({ workspace: 1, seq: 1 }, { unique: true }),
       ]);

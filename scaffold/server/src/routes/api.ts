@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { requireSession, requireWorkspaceMember } from '../auth/middleware.js';
 import { claim, getMessages, listConversations, setStatus } from '../services/conversations.js';
+import { sendReply } from '../services/outbox.js';
 
 export const apiRouter = Router();
 
@@ -52,4 +54,20 @@ apiRouter.post('/api/conversations/:contact/reopen', requireWorkspaceMember, asy
   const conversation = await setStatus(workspace, req.params.contact, 'open');
   if (!conversation) return res.status(404).json({ error: 'conversation not found' });
   res.json(conversation);
+});
+
+// Task 4.1: agent-facing reply entry point, backed by the same sendReply()
+// service as /__grader/reply. Client may supply its own `client_ref`
+// (optimistic UI can generate one up front); otherwise we generate one.
+apiRouter.post('/api/conversations/:contact/reply', requireWorkspaceMember, async (req, res) => {
+  const workspace = req.query.workspace as string;
+  const contact = req.params.contact;
+  const text = req.body?.text;
+  const clientRef = typeof req.body?.client_ref === 'string' && req.body.client_ref ? req.body.client_ref : randomUUID();
+  if (typeof text !== 'string' || !text) {
+    return res.status(400).json({ error: 'text is required' });
+  }
+  const result = await sendReply(workspace, contact, text, clientRef);
+  if (!result.ok) return res.status(400).json({ error: result.reason });
+  res.status(202).json({ client_ref: result.clientRef, status: result.status });
 });

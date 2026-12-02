@@ -4,6 +4,7 @@ import { getDb } from '../db.js';
 import { verifyPigeonSignature } from '../pigeon.js';
 import { appendEvent } from '../realtime/events.js';
 import { conversationId } from '../services/conversations.js';
+import { STATUS_RANK } from '../services/outbox.js';
 
 export const webhookRouter = Router();
 
@@ -14,11 +15,6 @@ type PigeonEvent = {
   occurred_at: string;
   data: Record<string, unknown>;
 };
-
-// Status progression never regresses: `delivered`/`failed` can arrive before
-// `sent` (PIGEON.md says there is no ordering guarantee). Rank lets an
-// out-of-order update be dropped instead of overwriting a later state.
-const STATUS_RANK: Record<string, number> = { queued: 0, sent: 1, delivered: 2, failed: 2 };
 
 // Table from PIGEON.md ("How your endpoint must answer"):
 //   bad/missing/stale signature      -> 401, never 5xx

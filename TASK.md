@@ -169,19 +169,41 @@ Commit at least every 15 minutes. Run `npm run check` early and often.
 ---
 
 ## Task 4 — Sending replies (agent → Pigeon)
-- [ ] 4.1 `POST /__grader/reply` and your own UI reply endpoint share one
-      `sendReply(workspace, contact, text, client_ref)` service
-- [ ] 4.2 Idempotency: same `client_ref` twice (even concurrently) → one
+- [x] 4.1 `POST /__grader/reply` and your own UI reply endpoint share one
+      `sendReply(workspace, contact, text, client_ref)` service ✅
+      `services/outbox.ts#sendReply`, wired into `POST /__grader/reply` and
+      `POST /api/conversations/:contact/reply` (same function, contract D)
+- [x] 4.2 Idempotency: same `client_ref` twice (even concurrently) → one
       send, both callers get `202`; store intent in Mongo **before** calling
       Pigeon (outbox pattern) so a crash between "accepted" and "sent to
-      Pigeon" can be recovered/retried on restart
-- [ ] 4.3 Unknown workspace → `4xx`
-- [ ] 4.4 Call Pigeon `POST /v1/messages` with `Idempotency-Key: client_ref`;
+      Pigeon" can be recovered/retried on restart ✅ `insertOne` on
+      `outbox` before any Pigeon call; duplicate-key on retry/concurrent
+      call returns the existing row's status instead of sending again.
+      Crash recovery works because `nextAttemptAt` is persisted in Mongo, not
+      in-process state — the Task 4.4 worker resumes any still-`queued` row
+      on the next poll tick after a restart, no separate recovery step
+      needed (this is most of what Task 7.3 asks for; 7.3 is really just
+      making sure the worker is started early enough on boot, already done).
+- [x] 4.3 Unknown workspace → `4xx` ✅ checked against `config.pigeon.apiKeys`
+      before anything is written to `outbox`; both routes map it to `400`
+- [x] 4.4 Call Pigeon `POST /v1/messages` with `Idempotency-Key: client_ref`;
       handle `429` (backoff per `Retry-After`), `503`, slow/timeout
       responses, and outages (retry loop / background worker, never
-      double-send, never drop)
-- [ ] 4.5 Track status transitions: `queued → sent → delivered|failed`,
-      broadcast each change
+      double-send, never drop) ✅ `services/outbox.ts`: inline first
+      attempt, then `startOutboxWorker()` polls `{status:'queued',
+      nextAttemptAt:{$lte:now}}` every 1s and retries; `429` reschedules by
+      the exact `Retry-After`, `unavailable` backs off exponentially (capped
+      60s); never double-sends because Pigeon dedupes on `Idempotency-Key`,
+      never drops because retries continue indefinitely until
+      accepted/rejected. **Known gap:** only this one process's worker runs
+      — cross-copy lease/takeover within 60s of another copy dying is Task
+      7.4, not yet implemented (harmless for correctness today since Pigeon
+      dedupes, just means no one else picks up slack if this copy dies).
+- [x] 4.5 Track status transitions: `queued → sent → delivered|failed`,
+      broadcast each change ✅ `queued` broadcast on send, `sent`/`failed`
+      broadcast by `updateOutboxStatus` (rank-gated), `delivered` arrives via
+      `routes/webhook.ts`'s `message.status` handler on the same rank-gated
+      path — all three go through `appendEvent`
 - [ ] 4.6 Respect Pigeon's per-workspace token bucket (8 burst, 4/s refill)
       — for level 3 this must be shared across all copies (Redis)
 

@@ -8,6 +8,7 @@ import { apiRouter } from './routes/api.js';
 import { authRouter } from './routes/auth.js';
 import { graderRouter } from './routes/grader.js';
 import { webhookRouter } from './routes/webhook.js';
+import { startOutboxWorker } from './services/outbox.js';
 
 const app = express();
 
@@ -58,6 +59,9 @@ attachRealtime(server);
 ensureIndexes()
   .catch((err) => console.error('failed to ensure Mongo indexes', err))
   .finally(() => {
+    // Task 4.4: resumes any `queued` reply left behind by a rate limit,
+    // outage, or (once Task 7.3 adds startup recovery) a crash.
+    startOutboxWorker();
     server.listen(config.port, () => {
       console.log(`server on http://localhost:${config.port}`);
     });
