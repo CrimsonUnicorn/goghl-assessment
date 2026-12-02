@@ -6,10 +6,16 @@ import {
   reopenConversation,
   type ConversationDTO,
   type MessageDTO,
+  type ReplyStatus,
 } from '../lib/api';
 import { connectWorkspaceSocket, type Frame } from '../lib/ws';
+import { Composer, StatusBadge, type OptimisticMessage } from './Composer';
+
+type RenderItem = { key: string; text: string; direction: 'in' | 'out'; status?: ReplyStatus };
 
 // Task 6.4: messages oldest→newest, claim/close buttons.
+// Task 6.5: composer + optimistic send live in here too, since this is
+// where the authoritative message list and the WS subscription already are.
 export function ConversationView({
   workspace,
   conversation,
@@ -22,9 +28,22 @@ export function ConversationView({
   onConversationUpdate: (c: ConversationDTO) => void;
 }) {
   const [messages, setMessages] = useState<MessageDTO[]>([]);
+  const [optimistic, setOptimistic] = useState<OptimisticMessage[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Once the authoritative list (re-fetched after the server's own `queued`
+  // broadcast) includes a `client_ref`, drop the optimistic stand-in for it
+  // — outbox's `_id` *is* the `client_ref`, so `message_id` lines up exactly.
+  useEffect(() => {
+    setOptimistic((prev) => {
+      if (prev.length === 0) return prev;
+      const known = new Set(messages.map((m) => m.message_id));
+      const next = prev.filter((o) => !known.has(o.clientRef));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [messages]);
 
   useEffect(() => {
     let cancelled = false;
@@ -32,6 +51,7 @@ export function ConversationView({
 
     setLoading(true);
     setError(null);
+    setOptimistic([]); // switching conversations: any pending bubble belonged to the old one
     getMessages(workspace, contact)
       .then((page) => {
         if (!cancelled) setMessages(page.items); // already oldest-first from the server
@@ -98,6 +118,11 @@ export function ConversationView({
 
   const youHoldIt = conversation.assignee === me;
 
+  const renderItems: RenderItem[] = [
+    ...messages.map((m) => ({ key: m.message_id, text: m.text, direction: m.direction, status: m.status })),
+    ...optimistic.map((o) => ({ key: `optimistic:${o.clientRef}`, text: o.text, direction: 'out' as const, status: o.status })),
+  ];
+
   return (
     <div>
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
@@ -121,21 +146,36 @@ export function ConversationView({
         <p>Loading messages…</p>
       ) : (
         <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-          {messages.map((m) => (
-            <li key={m.message_id} style={{ textAlign: m.direction === 'out' ? 'right' : 'left', margin: '8px 0' }}>
+          {renderItems.map((item) => (
+            <li key={item.key} style={{ textAlign: item.direction === 'out' ? 'right' : 'left', margin: '8px 0' }}>
               <span
                 style={{
                   display: 'inline-block',
                   padding: '6px 10px',
                   borderRadius: 8,
-                  background: m.direction === 'out' ? '#dbeafe' : '#f1f5f9',
+                  background: item.direction === 'out' ? '#dbeafe' : '#f1f5f9',
                 }}
               >
-                {m.text}
+                {item.text}
+                {item.status && <StatusBadge status={item.status} />}
               </span>
             </li>
           ))}
         </ul>
+      )}
+
+      {conversation.status === 'open' ? (
+        <Composer
+          workspace={workspace}
+          contact={conversation.contact}
+          onOptimisticSend={(message) => setOptimistic((prev) => [...prev, message])}
+          onSendSettled={(clientRef, status, errMessage) => {
+            setOptimistic((prev) => prev.map((o) => (o.clientRef === clientRef ? { ...o, status: status === 'error' ? 'failed' : status } : o)));
+            if (status === 'error' && errMessage) setError(errMessage);
+          }}
+        />
+      ) : (
+        <p style={{ color: '#6b7280', marginTop: 12 }}>Conversation is closed — reopen it to reply.</p>
       )}
     </div>
   );

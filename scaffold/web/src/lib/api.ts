@@ -69,11 +69,13 @@ export function listConversations(workspace: string, opts: { cursor?: string } =
 
 // --- Task 6.4: conversation view (messages, claim, close/reopen) -----------
 
+export type ReplyStatus = 'queued' | 'sent' | 'delivered' | 'failed';
 export interface MessageDTO {
   message_id: string;
   direction: 'in' | 'out';
   text: string;
   occurredAt: string;
+  status?: ReplyStatus; // only present for outbound messages
 }
 export interface MessagePage {
   items: MessageDTO[];
@@ -116,4 +118,23 @@ export function closeConversation(workspace: string, contact: string): Promise<C
 export function reopenConversation(workspace: string, contact: string): Promise<ConversationDTO> {
   const params = new URLSearchParams({ workspace });
   return request<ConversationDTO>(`/api/conversations/${encodeURIComponent(contact)}/reopen?${params.toString()}`, { method: 'POST' });
+}
+
+// --- Task 6.5: reply composer ------------------------------------------------
+
+export interface SendReplyResponse {
+  client_ref: string;
+  status: ReplyStatus;
+}
+
+// Caller supplies `clientRef` (generated client-side with `crypto.randomUUID()`
+// so it exists before the request is even sent — needed for the optimistic
+// bubble to be identifiable, and for a retried call to be provably the same
+// send).
+export function sendReply(workspace: string, contact: string, text: string, clientRef: string): Promise<SendReplyResponse> {
+  const params = new URLSearchParams({ workspace });
+  return request<SendReplyResponse>(`/api/conversations/${encodeURIComponent(contact)}/reply?${params.toString()}`, {
+    method: 'POST',
+    body: JSON.stringify({ text, client_ref: clientRef }),
+  });
 }

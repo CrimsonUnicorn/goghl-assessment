@@ -280,8 +280,17 @@ Commit at least every 15 minutes. Run `npm run check` early and often.
       `limit+1` of each side before merging, a standard k-way-merge
       pagination argument). Added the matching `{workspace, contact,
       createdAt}` index on `outbox`.
-- [ ] 6.5 Reply composer: optimistic send with local `client_ref`, show
-      status badge (queued/sent/delivered/failed)
+- [x] 6.5 Reply composer: optimistic send with local `client_ref`, show
+      status badge (queued/sent/delivered/failed) ✅
+      `components/Composer.tsx` generates `clientRef` via
+      `crypto.randomUUID()` before the request even goes out, renders an
+      optimistic bubble immediately; `ConversationView` reconciles it away
+      once the authoritative (re-fetched) list contains that `client_ref` —
+      outbox's `_id` *is* the `client_ref`, so the ids line up exactly, no
+      guessing needed. Small backend addition to support the badge: added
+      `status` to the outbound half of `MessageDTO` (Task 3.3/6.4's
+      `getMessages`) so the badge reads straight off the merged thread
+      instead of the client separately correlating `message.status` frames.
 - [x] 6.6 WebSocket client: connect with `?after=<lastSeq>` on
       reconnect, apply frames, handle reconnect/backoff ✅ built ahead of
       schedule for 6.3: `lib/ws.ts#connectWorkspaceSocket` — tracks the

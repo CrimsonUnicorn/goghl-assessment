@@ -134,6 +134,11 @@ export interface MessageDTO {
   direction: 'in' | 'out';
   text: string;
   occurredAt: Date;
+  // Only present for outbound messages — Task 6.5's status badge
+  // (queued/sent/delivered/failed) reads straight off this instead of the
+  // client having to separately correlate `message.status` WS frames by
+  // `client_ref` against already-persisted history.
+  status?: 'queued' | 'sent' | 'delivered' | 'failed';
 }
 
 export interface MessagePage {
@@ -173,10 +178,11 @@ export async function getMessages(
       occurredAt: d.occurredAt as Date,
     })),
     ...outboundDocs.map((d) => ({
-      message_id: String(d._id),
+      message_id: String(d._id), // outbox's _id is the client_ref
       direction: 'out' as const,
       text: (d.text as string) ?? '',
       occurredAt: d.createdAt as Date,
+      status: d.status as MessageDTO['status'],
     })),
   ];
 
