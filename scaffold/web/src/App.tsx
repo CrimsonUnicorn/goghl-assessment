@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { ConversationList } from './components/ConversationList';
+import { ConversationView } from './components/ConversationView';
 import { WorkspaceSwitcher } from './components/WorkspaceSwitcher';
-import { getMe, type Me } from './lib/api';
+import { getMe, type ConversationDTO, type Me } from './lib/api';
 
 const shell: React.CSSProperties = { font: '16px system-ui', maxWidth: 720, margin: '40px auto' };
 
@@ -16,7 +17,7 @@ export function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [loading, setLoading] = useState(true);
   const [workspace, setWorkspace] = useState<string>('');
-  const [selectedContact, setSelectedContact] = useState<string | null>(null);
+  const [selected, setSelected] = useState<ConversationDTO | null>(null);
 
   useEffect(() => {
     getMe()
@@ -35,7 +36,7 @@ export function App() {
 
   function selectWorkspace(id: string) {
     setWorkspace(id);
-    setSelectedContact(null); // the previously selected conversation belongs to a different workspace
+    setSelected(null); // the previously selected conversation belongs to a different workspace
     localStorage.setItem(LAST_WORKSPACE_KEY, id);
   }
 
@@ -64,10 +65,14 @@ export function App() {
       {workspace && (
         <div style={{ display: 'flex', gap: 24, marginTop: 16 }}>
           <div style={{ flex: '0 0 280px', border: '1px solid #ddd', borderRadius: 4 }}>
-            <ConversationList workspace={workspace} selected={selectedContact} onSelect={setSelectedContact} />
+            <ConversationList workspace={workspace} selected={selected?.contact ?? null} onSelect={setSelected} />
           </div>
           <div style={{ flex: 1 }}>
-            {selectedContact ? <p>Conversation view for {selectedContact} — coming in Task 6.4.</p> : <p>Pick a conversation.</p>}
+            {selected ? (
+              <ConversationView workspace={workspace} conversation={selected} me={me.sub} onConversationUpdate={setSelected} />
+            ) : (
+              <p>Pick a conversation.</p>
+            )}
           </div>
         </div>
       )}

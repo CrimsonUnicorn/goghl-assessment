@@ -20,7 +20,7 @@ export function ConversationList({
 }: {
   workspace: string;
   selected: string | null;
-  onSelect: (contact: string) => void;
+  onSelect: (conversation: ConversationDTO) => void;
 }) {
   const [items, setItems] = useState<ConversationDTO[]>([]);
   const [loading, setLoading] = useState(true);
@@ -61,7 +61,7 @@ export function ConversationList({
       {items.map((c) => (
         <li key={c.contact}>
           <button
-            onClick={() => onSelect(c.contact)}
+            onClick={() => onSelect(c)}
             style={{
               display: 'block',
               width: '100%',

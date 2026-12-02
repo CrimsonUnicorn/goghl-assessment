@@ -267,7 +267,19 @@ Commit at least every 15 minutes. Run `npm run check` early and often.
       a refetch rather than a hand-rolled merge (simpler, correct by
       construction — reuses the same sorted/paginated read). Pulled 6.6's
       WS client forward to support this (see below).
-- [ ] 6.4 Conversation view: messages oldest→newest, claim/close buttons
+- [x] 6.4 Conversation view: messages oldest→newest, claim/close buttons ✅
+      `components/ConversationView.tsx` — fetches the thread once, then a
+      relevant WS frame for this `contact` refetches (same reasoning as
+      6.3); claim button disabled once you hold it, shows who does when
+      someone else does; close/reopen toggle. **Found and fixed a real
+      backend bug while building this:** `services/conversations.ts#getMessages`
+      (Task 3.3) only ever read the `messages` collection (inbound only) —
+      outbound replies live in `outbox` and would never have shown up in a
+      thread. Now merges both collections (inbound `occurredAt` / outbound
+      `createdAt`), sorted and paginated correctly across the merge (top
+      `limit+1` of each side before merging, a standard k-way-merge
+      pagination argument). Added the matching `{workspace, contact,
+      createdAt}` index on `outbox`.
 - [ ] 6.5 Reply composer: optimistic send with local `client_ref`, show
       status badge (queued/sent/delivered/failed)
 - [x] 6.6 WebSocket client: connect with `?after=<lastSeq>` on

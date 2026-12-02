@@ -66,3 +66,54 @@ export function listConversations(workspace: string, opts: { cursor?: string } =
   if (opts.cursor) params.set('cursor', opts.cursor);
   return request<ConversationPage>(`/api/conversations?${params.toString()}`);
 }
+
+// --- Task 6.4: conversation view (messages, claim, close/reopen) -----------
+
+export interface MessageDTO {
+  message_id: string;
+  direction: 'in' | 'out';
+  text: string;
+  occurredAt: string;
+}
+export interface MessagePage {
+  items: MessageDTO[];
+  nextCursor: string | null;
+}
+
+export function getMessages(workspace: string, contact: string, opts: { cursor?: string } = {}): Promise<MessagePage> {
+  const params = new URLSearchParams({ workspace });
+  if (opts.cursor) params.set('cursor', opts.cursor);
+  return request<MessagePage>(`/api/conversations/${encodeURIComponent(contact)}/messages?${params.toString()}`);
+}
+
+export interface ClaimResult {
+  // `false` means someone else holds it (server answered 409) — not thrown
+  // as an error, since it's an expected, meaningful outcome the UI should
+  // show, not a failure.
+  ok: boolean;
+  conversation: ConversationDTO;
+}
+
+export async function claimConversation(workspace: string, contact: string): Promise<ClaimResult> {
+  const params = new URLSearchParams({ workspace });
+  const res = await fetch(`/api/conversations/${encodeURIComponent(contact)}/claim?${params.toString()}`, {
+    method: 'POST',
+    credentials: 'include',
+  });
+  if (res.status !== 200 && res.status !== 409) {
+    const body = await res.json().catch(() => ({}));
+    throw new ApiError(res.status, body.error ?? 'claim failed');
+  }
+  const conversation = (await res.json()) as ConversationDTO;
+  return { ok: res.status === 200, conversation };
+}
+
+export function closeConversation(workspace: string, contact: string): Promise<ConversationDTO> {
+  const params = new URLSearchParams({ workspace });
+  return request<ConversationDTO>(`/api/conversations/${encodeURIComponent(contact)}/close?${params.toString()}`, { method: 'POST' });
+}
+
+export function reopenConversation(workspace: string, contact: string): Promise<ConversationDTO> {
+  const params = new URLSearchParams({ workspace });
+  return request<ConversationDTO>(`/api/conversations/${encodeURIComponent(contact)}/reopen?${params.toString()}`, { method: 'POST' });
+}

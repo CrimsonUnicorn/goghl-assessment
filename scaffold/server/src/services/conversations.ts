@@ -122,6 +122,13 @@ export async function listConversations(
 // Oldest-first (matches how a chat thread reads top-to-bottom). Paginated
 // the same cursor way as 3.2: `occurredAt` + `_id` tiebreaker, "strictly
 // after the last row I saw" since we're walking forward in time.
+//
+// Inbound and outbound live in two different collections (`messages` /
+// `outbox` — see `db.ts`), so a single thread is a merge of both, sorted by
+// timestamp. Pagination stays correct across the merge because the top
+// `limit+1` of a merge of two sorted streams is always contained within the
+// top `limit+1` of each stream individually — so querying `limit+1` from
+// each side before merging is enough, not just `limit`.
 export interface MessageDTO {
   message_id: string;
   direction: 'in' | 'out';
@@ -142,35 +149,49 @@ export async function getMessages(
   const limit = Math.min(200, Math.max(1, opts.limit ?? 50));
   const db = await getDb();
 
-  const filter: Record<string, unknown> = { workspace, contact };
   const decoded = opts.cursor ? decodeCursor(opts.cursor) : null;
+  const inboundFilter: Record<string, unknown> = { workspace, contact };
+  const outboundFilter: Record<string, unknown> = { workspace, contact };
   if (decoded) {
-    const occurredAt = new Date(decoded.value);
-    filter.$or = [{ occurredAt: { $gt: occurredAt } }, { occurredAt, _id: { $gt: decoded.id } }];
+    const ts = new Date(decoded.value);
+    // `messages` (inbound) is timestamped `occurredAt`; `outbox` (outbound)
+    // is timestamped `createdAt` — different field, same role in the merge.
+    inboundFilter.$or = [{ occurredAt: { $gt: ts } }, { occurredAt: ts, _id: { $gt: decoded.id } }];
+    outboundFilter.$or = [{ createdAt: { $gt: ts } }, { createdAt: ts, _id: { $gt: decoded.id } }];
   }
 
-  const docs = await db
-    .collection('messages')
-    .find(filter)
-    .sort({ occurredAt: 1, _id: 1 })
-    .limit(limit + 1)
-    .toArray();
+  const [inboundDocs, outboundDocs] = await Promise.all([
+    db.collection('messages').find(inboundFilter).sort({ occurredAt: 1, _id: 1 }).limit(limit + 1).toArray(),
+    db.collection('outbox').find(outboundFilter).sort({ createdAt: 1, _id: 1 }).limit(limit + 1).toArray(),
+  ]);
 
-  const hasMore = docs.length > limit;
-  const page = hasMore ? docs.slice(0, limit) : docs;
-  const last = page[page.length - 1];
-  const nextCursor =
-    hasMore && last ? encodeCursor({ value: new Date(last.occurredAt).toISOString(), id: String(last._id) }) : null;
-
-  return {
-    items: page.map((d) => ({
+  const combined: MessageDTO[] = [
+    ...inboundDocs.map((d) => ({
       message_id: String(d._id),
-      direction: d.direction,
-      text: d.text ?? '',
-      occurredAt: d.occurredAt,
+      direction: 'in' as const,
+      text: (d.text as string) ?? '',
+      occurredAt: d.occurredAt as Date,
     })),
-    nextCursor,
-  };
+    ...outboundDocs.map((d) => ({
+      message_id: String(d._id),
+      direction: 'out' as const,
+      text: (d.text as string) ?? '',
+      occurredAt: d.createdAt as Date,
+    })),
+  ];
+
+  combined.sort((a, b) => {
+    const diff = a.occurredAt.getTime() - b.occurredAt.getTime();
+    if (diff !== 0) return diff;
+    return a.message_id < b.message_id ? -1 : a.message_id > b.message_id ? 1 : 0;
+  });
+
+  const hasMore = combined.length > limit;
+  const page = hasMore ? combined.slice(0, limit) : combined;
+  const last = page[page.length - 1];
+  const nextCursor = hasMore && last ? encodeCursor({ value: last.occurredAt.toISOString(), id: last.message_id }) : null;
+
+  return { items: page, nextCursor };
 }
 
 // --- Task 3.4 / 3.6: atomic claim --------------------------------------------
