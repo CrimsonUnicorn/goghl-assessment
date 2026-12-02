@@ -204,8 +204,13 @@ Commit at least every 15 minutes. Run `npm run check` early and often.
       broadcast by `updateOutboxStatus` (rank-gated), `delivered` arrives via
       `routes/webhook.ts`'s `message.status` handler on the same rank-gated
       path — all three go through `appendEvent`
-- [ ] 4.6 Respect Pigeon's per-workspace token bucket (8 burst, 4/s refill)
-      — for level 3 this must be shared across all copies (Redis)
+- [x] 4.6 Respect Pigeon's per-workspace token bucket (8 burst, 4/s refill)
+      — for level 3 this must be shared across all copies (Redis) ✅
+      `redis.ts#takeSendToken` — Lua-scripted token bucket keyed
+      `ratelimit:<workspace>`, atomic refill+decrement so two copies can't
+      both spend the last token; called before every Pigeon attempt in
+      `services/outbox.ts#attemptSend`. Empty bucket reschedules exactly
+      like a 429, without spending an HTTP call on Pigeon.
 
 ---
 

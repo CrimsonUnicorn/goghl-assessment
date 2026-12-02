@@ -2,6 +2,7 @@ import { config } from '../config.js';
 import { getDb } from '../db.js';
 import { sendPigeonMessage } from '../pigeon.js';
 import { appendEvent } from '../realtime/events.js';
+import { SEND_TOKEN_RETRY_SECONDS, takeSendToken } from '../redis.js';
 import { conversationId } from './conversations.js';
 
 // Task 4.1 — shared send-reply service.
@@ -126,6 +127,16 @@ async function attemptSend(
   clientRef: string,
   attempts: number
 ): Promise<void> {
+  // Task 4.6: respect Pigeon's per-workspace token bucket (8 burst, 4/s
+  // refill) ourselves, shared across every server copy via Redis. If the
+  // bucket's empty, treat it exactly like a 429 — reschedule without even
+  // spending an HTTP call on Pigeon (which would just answer 429 anyway).
+  const hasToken = await takeSendToken(workspace);
+  if (!hasToken) {
+    await scheduleRetry(db, workspace, clientRef, attempts, SEND_TOKEN_RETRY_SECONDS);
+    return;
+  }
+
   const result = await sendPigeonMessage(workspace, contact, text, clientRef);
   if (result.outcome === 'accepted') {
     await updateOutboxStatus(db, workspace, contact, clientRef, 'sent', result.providerId);
