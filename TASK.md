@@ -249,7 +249,12 @@ Commit at least every 15 minutes. Run `npm run check` early and often.
 ---
 
 ## Task 6 — Frontend (React)
-- [ ] 6.1 Login button → `/auth/login` → callback → `/api/me`
+- [x] 6.1 Login button → `/auth/login` → callback → `/api/me` ✅
+      `web/src/lib/api.ts#getMe()` (treats `401` as "logged out", not an
+      error), `App.tsx` shows a "Log in" button that sends the browser to
+      `/auth/login` when there's no session; after the server-side OIDC
+      callback redirects back, `/api/me` succeeds and the signed-in view
+      renders
 - [ ] 6.2 Workspace switcher (from `workspaces` claim)
 - [ ] 6.3 Conversation list (poll `/api/conversations` once, then live via WS)
 - [ ] 6.4 Conversation view: messages oldest→newest, claim/close buttons

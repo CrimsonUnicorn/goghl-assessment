@@ -1,21 +1,43 @@
 import { useEffect, useState } from 'react';
+import { getMe, type Me } from './lib/api';
 
-// Placeholder. It only proves the browser can reach your server through the
-// Vite proxy. Replace it with the product.
+const shell: React.CSSProperties = { font: '16px system-ui', maxWidth: 560, margin: '80px auto' };
+
+// Task 6.1: login gate. `/api/me` tells us whether there's a valid session;
+// `401` (returned as `null` by `getMe`) means "log in", anything else means
+// go to `/auth/login`, which redirects to the mock IdP and lands back on
+// `/auth/callback` (server-side), which sets the session cookie and bounces
+// the browser back here — at which point `/api/me` succeeds.
 export function App() {
-  const [server, setServer] = useState('checking…');
+  const [me, setMe] = useState<Me | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch('/healthz')
-      .then((res) => (res.ok ? 'reachable' : `answered ${res.status}`))
-      .catch(() => 'not reachable (is it running on :4000?)')
-      .then(setServer);
+    getMe()
+      .then(setMe)
+      .finally(() => setLoading(false));
   }, []);
 
+  if (loading) {
+    return <main style={shell}>Loading…</main>;
+  }
+
+  if (!me) {
+    return (
+      <main style={shell}>
+        <h1>Switchboard</h1>
+        <button onClick={() => (window.location.href = '/auth/login')}>Log in</button>
+      </main>
+    );
+  }
+
   return (
-    <main style={{ font: '16px system-ui', maxWidth: 560, margin: '80px auto' }}>
+    <main style={shell}>
       <h1>Switchboard</h1>
-      <p>Server: {server}</p>
+      <p>
+        Signed in as <code>{me.sub}</code>
+      </p>
+      <p>Workspaces: {me.workspaces.map((w) => `${w.id} (${w.role})`).join(', ') || 'none'}</p>
     </main>
   );
 }
