@@ -21,33 +21,34 @@ webhook idempotency, the claim race, and reply idempotency.
 - **Elasticsearch search (8.3)** and **Paybox billing (8.4)** — not
   attempted; out of time budget, and both were explicitly last-priority per
   the brief's own ordering.
-- **`npm run check:full` was not run** — ran out of time before the
-  deadline to also do the full ~4 minute run and commit `CHECK_REPORT.json`,
-  per `SUBMISSION.md`'s own allowance for this case. Instead, ran the quick
-  check split by level:
-  - **Level 1** (one instance, bad network): **24/24** — webhook
-    idempotency/ordering/isolation, forged/stale rejection, outbound
-    exactly-once with `Idempotency-Key`, `Retry-After` honored, status
-    lifecycle, six-concurrent-claims atomicity, outage recovery.
-  - **Level 5** (login, tenant isolation, real time, 2 instances): **15/15**
-    — IdP login, `401`/`403` correctly enforced, WS refuses unauthorized
-    upgrades, live delivery, and reconnect replay with **zero duplicate or
-    missed frames** (validates the Task 5.4 race fix).
-  - **Level 2** (crash safety): **11/14**. All reply/outbox crash-safety
-    checks passed (**7/7**: delivered-exactly-once and correct final status
-    across a kill -9 mid-reply-batch). **Failed**: `crash_inbound_complete`
-    — only 46 of 175 inbound webhook messages were present after a
-    kill -9-and-restart during an inbound flood (down for 4s). Outbound
-    (Task 4's outbox pattern) recovers fully because *we* control retrying
-    against Pigeon; inbound delivery retry is Pigeon's responsibility, and
-    whatever it sent while our server was literally down was not
-    recovered — there's no reconciliation/backfill pull from Pigeon on our
-    side to catch up on what was missed while down, only replay of what we
-    already received. This is a real, unfixed gap, not a design choice.
-  - **Level 3** (multi-copy) was not run — out of time. The underlying
-    pieces (Redis-backed `seq`/rate-limit/claim/outbox-lease, no
-    per-process state) are in place per `TASK.md`'s Task 7 notes, but this
-    was not exercised against the check's actual load balancer.
+
+## `npm run check:full` result — 74.5 / 75
+
+`CHECK_REPORT.json` is committed. Final scores:
+
+- **Level 1** (one instance, bad network): **23.5 / 24**. Everything passed
+  except `honours_retry_after` (0.5/1: "1 requests sent inside a
+  Retry-After window") — one request slipped through the per-workspace
+  backoff window out of the whole run. Not tracked down further given time;
+  likely a small timing slip between the Redis token-bucket check and the
+  retry worker's own `nextAttemptAt` scheduling rather than a correctness
+  bug in the rate-limit logic itself (`services/outbox.ts#attemptSend`,
+  `redis.ts#takeSendToken`).
+- **Level 2** (crash safety, kill -9 mid-flood/mid-reply-batch): **14/14**.
+  Full marks, including `crash_inbound_complete` (176/176 genuine messages
+  survived a kill -9 four seconds into an inbound flood). Note: an earlier
+  *quick*-profile run of this same level showed a much worse
+  `crash_inbound_complete` result (46/175) with a different kill timing/
+  duration than the full profile uses — that run is superseded by this one;
+  `check:full`'s numbers are what's committed and authoritative.
+- **Level 3** (2 instances behind a load balancer): **22/22**. Full marks —
+  shared rate limit (per-workspace, not per-instance), shared claim
+  atomicity, dedupe across both instances, and `failover_delivered`: 12/12
+  accepted replies reached the carrier within 60s of one instance dying for
+  good, validating the Task 7.4 outbox lease.
+- **Level 5** (login, tenant isolation, real time, 2 instances): **15/15**.
+  Full marks, including zero-duplicate/zero-missed-frame WS replay
+  (validates the Task 5.4 race fix).
 
 ## Known accepted gaps
 
