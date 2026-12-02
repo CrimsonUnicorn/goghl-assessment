@@ -20,6 +20,18 @@ export function getSubscriber(): Redis {
   return subscriber;
 }
 
+// For graceful shutdown and test teardown (Task 8.2).
+export async function closeRedis(): Promise<void> {
+  if (redis) {
+    await redis.quit();
+    redis = undefined;
+  }
+  if (subscriber) {
+    await subscriber.quit();
+    subscriber = undefined;
+  }
+}
+
 // --- Task 4.6: per-workspace send rate limit (shared across copies) --------
 //
 // Pigeon's own limit: 8-burst, 4/s refill, per workspace. We mirror it on

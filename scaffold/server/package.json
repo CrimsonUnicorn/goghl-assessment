@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test src/pigeon.test.ts src/routes/webhook.test.ts src/services/conversations.test.ts src/services/outbox.test.ts"
   },
   "dependencies": {
     "cookie": "^2.0.2",

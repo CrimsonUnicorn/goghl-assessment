@@ -13,6 +13,16 @@ export async function getDb(): Promise<Db> {
   return client.db();
 }
 
+// For graceful shutdown and test teardown (Task 8.2) — lets a `node --test`
+// process exit instead of hanging on an open connection.
+export async function closeDb(): Promise<void> {
+  if (client) {
+    await client.close();
+    client = undefined;
+    indexesReady = undefined;
+  }
+}
+
 /**
  * Collections (created lazily by Mongo on first write; indexes made explicit
  * here so every instance that boots agrees on the shape):

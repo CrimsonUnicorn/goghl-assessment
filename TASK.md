@@ -344,8 +344,26 @@ Commit at least every 15 minutes. Run `npm run check` early and often.
 - [ ] 8.1 Private, end-to-end encrypted notes: client-side encryption,
       server stores ciphertext only; write `PROTOCOL.md` (key holder,
       what's stored, 3 attacks it doesn't stop)
-- [ ] 8.2 Tests for: webhook idempotency/signature verification, claim
-      race condition, reply idempotency
+- [x] 8.2 Tests for: webhook idempotency/signature verification, claim
+      race condition, reply idempotency ✅ `node --test` (`npm test` in
+      `scaffold/server`), 21 tests, all passing against the real
+      `npm run up` stack:
+      - `pigeon.test.ts` — signature valid/tampered/wrong-secret/stale/
+        missing/malformed (pure function, no DB)
+      - `routes/webhook.test.ts` — real HTTP requests against the actual
+        `webhookRouter` (not a reimplementation): bad/missing signature
+        `401`, stale `401`, unknown workspace `2xx`+not stored, a resent
+        `message.inbound` event doesn't duplicate the message, a
+        `message.status` update doesn't regress `delivered`→`sent`, status
+        for an unsent `client_ref` is ignored, unparsable body `400`
+      - `services/conversations.test.ts` — six concurrent `claim()` calls
+        resolve to exactly one winner, holder re-claim vs. conflict,
+        claim-creates-conversation, close/reopen round-trip
+      - `services/outbox.test.ts` — the same `client_ref` sent concurrently
+        or sequentially twice produces exactly one outbox row, unknown
+        workspace rejected before any write
+      - `db.ts`/`redis.ts` got small `closeDb()`/`closeRedis()` exports so
+        test processes can tear down cleanly instead of hanging
 - [ ] 8.3 Elasticsearch search over messages, scoped to workspace
       (`npm run up:search`)
 - [ ] 8.4 Bonus: Paybox per-seat billing (see `BONUS_BILLING.md`) — last,
