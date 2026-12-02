@@ -215,8 +215,14 @@ Commit at least every 15 minutes. Run `npm run check` early and often.
 ---
 
 ## Task 5 — Real-time delivery
-- [ ] 5.1 Durable, ordered event log per workspace (`seq` monotonic,
-      persisted — not just in-memory) so replay works after a restart
+- [x] 5.1 Durable, ordered event log per workspace (`seq` monotonic,
+      persisted — not just in-memory) so replay works after a restart ✅
+      Already built in Task 1 (`realtime/events.ts#appendEvent`): `seq` from
+      Redis `INCR` (shared across copies, not per-process), written to
+      Mongo `events_log` before publish, unique `{workspace, seq}` index.
+      Now exercised by real traffic — Tasks 2/3/4 (webhook inbound/status,
+      claim/close/reopen, reply status transitions) all call `appendEvent`,
+      so the log isn't sitting empty anymore.
 - [ ] 5.2 Broadcast helper: write event with next `seq` → persist → publish
       to Redis channel → all server copies push to their connected sockets
 - [ ] 5.3 `GET /ws?workspace=<id>` — reject upgrade without session or
