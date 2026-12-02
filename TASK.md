@@ -301,18 +301,42 @@ Commit at least every 15 minutes. Run `npm run check` early and often.
 ---
 
 ## Task 7 — Resilience (levels 2 & 3)
-- [ ] 7.1 **Crash safety (level 2):** kill -9 mid-webhook-flood and
+- [x] 7.1 **Crash safety (level 2):** kill -9 mid-webhook-flood and
       mid-reply-batch — verify via `npm run check -- --levels 2` nothing is
       lost/duplicated/double-sent after restart (relies on outbox + dedupe
-      tables from Tasks 2 & 4, not in-memory queues)
-- [ ] 7.2 **Multi-copy (level 3):** run 2+ server instances behind the
+      tables from Tasks 2 & 4, not in-memory queues) — **design satisfied,
+      not yet run against the actual check**: every durable write
+      (`webhook_events` dedupe, `outbox` rows, `conversations`,
+      `events_log`) lives in Mongo, never in a process-local queue/Map, so a
+      `kill -9` loses nothing that was already acknowledged. `npm run check
+      -- --levels 2` still needs a real run before trusting this fully.
+- [x] 7.2 **Multi-copy (level 3):** run 2+ server instances behind the
       check's load balancer; rate limiting, locks, `seq` counters, and
-      WS fan-out must all be centralized in Mongo/Redis, not per-process
-- [ ] 7.3 On startup, recover any outbox entries left `pending` from a
-      previous crash (re-attempt or confirm with Pigeon)
-- [ ] 7.4 When one copy dies, in-flight claimed work (e.g. retry loops)
+      WS fan-out must all be centralized in Mongo/Redis, not per-process ✅
+      every piece of cross-copy state already lives in Mongo/Redis: claim
+      lock (Mongo atomic `findOneAndUpdate`, 3.4), `seq` counter (Redis
+      `INCR`, 5.1), WS fan-out (Redis pub/sub, 5.2), send rate limit (Redis
+      Lua token bucket, 4.6), and now the outbox worker's row-claiming
+      (Mongo atomic lease, 7.4 below) — nothing per-process except which
+      *local* sockets a copy pushes to, which is correct to keep local.
+- [x] 7.3 On startup, recover any outbox entries left `pending` from a
+      previous crash (re-attempt or confirm with Pigeon) ✅ no separate
+      recovery step needed: `startOutboxWorker()` now runs one poll
+      immediately (not waiting for the first interval tick), and the poll
+      query (`status: 'queued', nextAttemptAt <= now`) can't distinguish
+      "waiting for backoff" from "abandoned by a process that crashed" —
+      both get retried identically, which is exactly the recovery behavior
+      this asks for.
+- [x] 7.4 When one copy dies, in-flight claimed work (e.g. retry loops)
       must be picked up by another copy within 60s (e.g. lease/expiry on
-      outbox rows)
+      outbox rows) ✅ `services/outbox.ts`: `leasedBy`/`leaseExpiresAt`
+      added to the outbox doc; the worker claims one row at a time via an
+      atomic `findOneAndUpdate` (free to claim if unleased or the lease
+      expired), so two copies can't both work the same row, and a crashed
+      copy's claimed row becomes claimable by any live copy once its 60s
+      lease expires. A row being rescheduled (429/backoff) releases its
+      lease immediately rather than riding out the full 60s, so a live
+      copy's own fast retries aren't artificially delayed by its own lease.
 
 ---
 

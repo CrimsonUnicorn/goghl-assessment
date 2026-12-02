@@ -1,9 +1,14 @@
+import { randomUUID } from 'node:crypto';
 import { config } from '../config.js';
 import { getDb } from '../db.js';
 import { sendPigeonMessage } from '../pigeon.js';
 import { appendEvent } from '../realtime/events.js';
 import { SEND_TOKEN_RETRY_SECONDS, takeSendToken } from '../redis.js';
 import { conversationId } from './conversations.js';
+
+// Identifies this process's worker when it leases an outbox row (Task 7.4).
+// Doesn't need to be anything meaningful — just distinct per process.
+const INSTANCE_ID = randomUUID();
 
 // Task 4.1 — shared send-reply service.
 //
@@ -32,6 +37,12 @@ export interface OutboxDoc {
   // When the retry worker (Task 4.4) is next allowed to try this row again.
   // Also what Task 7.3's startup recovery scans for.
   nextAttemptAt: Date;
+  // Task 7.4: which process is currently attempting this row, and until
+  // when. Lets a *different* copy pick up work left behind by one that
+  // crashed mid-attempt, once the lease expires — without a separate lock
+  // service, just an atomic conditional update on the same document.
+  leasedBy?: string;
+  leaseExpiresAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -167,29 +178,44 @@ async function scheduleRetry(
     { _id: clientRef as never, workspace, status: 'queued' },
     {
       $set: { nextAttemptAt: new Date(Date.now() + delaySeconds * 1000), updatedAt: new Date(), attempts: attempts + 1 },
+      // Release the lease immediately rather than let it ride out its full
+      // 60s: a 429/short-backoff retry might be due again in under a
+      // second, and the lease is only meant to reclaim work from a *dead*
+      // process, not block a live one's own next attempt.
+      $unset: { leasedBy: '', leaseExpiresAt: '' },
     }
   );
   // No match: the row already moved past `queued` (e.g. the webhook or a
   // racing attempt already resolved it) — nothing to reschedule.
 }
 
-// --- Task 4.4: retry/backoff worker ------------------------------------------
+// --- Task 4.4/7.3/7.4: retry/backoff worker, crash & multi-copy safe --------
 //
 // Polls for `outbox` rows that are `queued` and due (`nextAttemptAt <=
 // now`) and retries them. This is what turns "left `queued` after a
-// 429/503/timeout" into "eventually sent" without blocking the original
-// HTTP caller. Single-process only for now — picking up rows left behind by
-// a *different* crashed copy (lease/expiry across instances) is Task 7.4;
-// this worker only needs to not duplicate work against itself, which the
-// `polling` guard below handles.
+// 429/503/timeout, or after a crash" into "eventually sent" without
+// blocking the original HTTP caller or needing a separate recovery step —
+// a row left `queued` by a process that died is indistinguishable from one
+// that's merely waiting for its next backoff attempt, and both are picked
+// up the same way.
+//
+// Each row is claimed one at a time via an atomic, conditional
+// `findOneAndUpdate` (the lease) before being attempted — this is what
+// makes it safe for multiple server copies to run this same poll loop
+// concurrently (Task 7.2): two copies racing for the same row can't both
+// win, and a copy that crashes mid-attempt only blocks that row for the
+// lease's lifetime (60s), after which any other live copy's next tick
+// claims it (Task 7.4's "picked up within 60s").
 const POLL_INTERVAL_MS = 1000;
 const BATCH_SIZE = 20;
+const LEASE_MS = 60_000;
 
 let pollTimer: ReturnType<typeof setInterval> | undefined;
 let polling = false;
 
 export function startOutboxWorker(): void {
   if (pollTimer) return;
+  void pollOnce(); // Task 7.3: recover anything left `queued` immediately on boot, don't wait for the first tick
   pollTimer = setInterval(() => {
     void pollOnce();
   }, POLL_INTERVAL_MS);
@@ -200,18 +226,30 @@ export function stopOutboxWorker(): void {
   pollTimer = undefined;
 }
 
+async function claimDueRow(db: Awaited<ReturnType<typeof getDb>>): Promise<OutboxDoc | null> {
+  const now = new Date();
+  return db.collection<OutboxDoc>('outbox').findOneAndUpdate(
+    {
+      status: 'queued',
+      nextAttemptAt: { $lte: now },
+      // Free to claim if nobody holds the lease, or the holder's lease has
+      // expired (presumed dead — this is the only signal we need, no
+      // heartbeat or liveness check against the other process required).
+      $or: [{ leaseExpiresAt: { $exists: false } }, { leaseExpiresAt: { $lt: now } }],
+    },
+    { $set: { leasedBy: INSTANCE_ID, leaseExpiresAt: new Date(now.getTime() + LEASE_MS) } },
+    { returnDocument: 'after' }
+  );
+}
+
 async function pollOnce(): Promise<void> {
-  if (polling) return; // previous tick still running; don't overlap with ourselves
+  if (polling) return; // previous tick still running on this process; don't overlap with ourselves
   polling = true;
   try {
     const db = await getDb();
-    const due = await db
-      .collection<OutboxDoc>('outbox')
-      .find({ status: 'queued', nextAttemptAt: { $lte: new Date() } })
-      .limit(BATCH_SIZE)
-      .toArray();
-
-    for (const doc of due) {
+    for (let i = 0; i < BATCH_SIZE; i++) {
+      const doc = await claimDueRow(db);
+      if (!doc) break; // nothing left to claim right now
       try {
         await attemptSend(db, doc.workspace, doc.contact, doc.text, doc._id, doc.attempts ?? 0);
       } catch (err) {
@@ -240,7 +278,7 @@ async function updateOutboxStatus(
       workspace,
       $or: [{ statusRank: { $exists: false } }, { statusRank: { $lte: newRank } }],
     },
-    { $set: { status, statusRank: newRank, providerMessageId, updatedAt: new Date() } },
+    { $set: { status, statusRank: newRank, providerMessageId, updatedAt: new Date() }, $unset: { leasedBy: '', leaseExpiresAt: '' } },
     { returnDocument: 'after' }
   );
   if (!result) return; // a later status (e.g. from the webhook) already won; don't regress it
