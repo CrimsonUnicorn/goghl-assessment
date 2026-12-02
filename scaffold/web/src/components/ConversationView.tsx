@@ -10,6 +10,7 @@ import {
 } from '../lib/api';
 import { connectWorkspaceSocket, type Frame } from '../lib/ws';
 import { Composer, StatusBadge, type OptimisticMessage } from './Composer';
+import { Notes } from './Notes';
 
 type RenderItem = { key: string; text: string; direction: 'in' | 'out'; status?: ReplyStatus };
 
@@ -177,6 +178,8 @@ export function ConversationView({
       ) : (
         <p style={{ color: '#6b7280', marginTop: 12 }}>Conversation is closed — reopen it to reply.</p>
       )}
+
+      <Notes workspace={workspace} contact={conversation.contact} />
     </div>
   );
 }

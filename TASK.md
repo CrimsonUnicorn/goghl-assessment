@@ -296,7 +296,7 @@ Commit at least every 15 minutes. Run `npm run check` early and often.
       schedule for 6.3: `lib/ws.ts#connectWorkspaceSocket` — tracks the
       highest `seq` seen, reconnects with `?after=<lastSeq>` on close,
       exponential backoff (500ms→10s, reset on a successful open)
-- [ ] 6.7 Private notes UI (if attempted — see Task 8)
+- [x] 6.7 Private notes UI ✅ `components/Notes.tsx` — see Task 8.1
 
 ---
 
@@ -341,9 +341,17 @@ Commit at least every 15 minutes. Run `npm run check` early and often.
 ---
 
 ## Task 8 — Also valued (not auto-checked)
-- [ ] 8.1 Private, end-to-end encrypted notes: client-side encryption,
+- [x] 8.1 Private, end-to-end encrypted notes: client-side encryption,
       server stores ciphertext only; write `PROTOCOL.md` (key holder,
-      what's stored, 3 attacks it doesn't stop)
+      what's stored, 3 attacks it doesn't stop) ✅
+      `web/src/lib/crypto.ts` — AES-256-GCM, key derived client-side via
+      PBKDF2 from a passphrase shared out-of-band (never sent to the
+      server); `services/notes.ts`/`routes/api.ts` store+serve only
+      `{ciphertext, iv}` plus non-secret metadata (author, timestamp,
+      conversation); live updates via the existing WS (`note.created`);
+      `PROTOCOL.md` written at repo root. Round-tripped manually (encrypt →
+      decrypt with correct passphrase → plaintext back; wrong passphrase →
+      `null`, not garbage, thanks to AES-GCM's auth tag).
 - [x] 8.2 Tests for: webhook idempotency/signature verification, claim
       race condition, reply idempotency ✅ `node --test` (`npm test` in
       `scaffold/server`), 21 tests, all passing against the real

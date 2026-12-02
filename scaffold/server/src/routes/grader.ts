@@ -9,7 +9,7 @@ import { buildSnapshot } from '../services/snapshot.js';
 export const graderRouter = Router();
 graderRouter.use(requireGraderToken);
 
-const APP_COLLECTIONS = ['webhook_events', 'messages', 'outbox', 'conversations', 'events_log'];
+const APP_COLLECTIONS = ['webhook_events', 'messages', 'outbox', 'conversations', 'events_log', 'notes'];
 // Keys this app owns in Redis, beyond sessions (which must survive a reset)
 // and in-flight OIDC login state (harmless to lose, but irrelevant here).
 const APP_KEY_PREFIXES = ['seq:', 'ratelimit:', 'lock:'];

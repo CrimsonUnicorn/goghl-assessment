@@ -38,6 +38,9 @@ export async function closeDb(): Promise<void> {
  * - events_log       the durable, ordered, per-workspace feed the WebSocket
  *                    replays from after a reconnect (`seq` is assigned via
  *                    Redis INCR so it is monotonic across every copy).
+ * - notes            Task 8.1 private notes. Server only ever stores
+ *                    `{ciphertext, iv}` plus non-secret metadata (who wrote
+ *                    it, when, which conversation) — see `PROTOCOL.md`.
  */
 export async function ensureIndexes(): Promise<void> {
   if (!indexesReady) {
@@ -50,6 +53,7 @@ export async function ensureIndexes(): Promise<void> {
         db.collection('outbox').createIndex({ workspace: 1, contact: 1, createdAt: 1 }),
         db.collection('conversations').createIndex({ workspace: 1, lastActivityAt: -1 }),
         db.collection('events_log').createIndex({ workspace: 1, seq: 1 }, { unique: true }),
+        db.collection('notes').createIndex({ workspace: 1, contact: 1, createdAt: 1 }),
       ]);
     })();
   }

@@ -138,3 +138,31 @@ export function sendReply(workspace: string, contact: string, text: string, clie
     body: JSON.stringify({ text, client_ref: clientRef }),
   });
 }
+
+// --- Task 8.1: encrypted notes ------------------------------------------------
+// The server only ever sees `{ciphertext, iv}` here — plaintext never
+// leaves the browser. See PROTOCOL.md.
+
+export interface NoteDTO {
+  note_id: string;
+  authorSub: string;
+  ciphertext: string;
+  iv: string;
+  createdAt: string;
+}
+export interface NotePage {
+  items: NoteDTO[];
+}
+
+export function listNotes(workspace: string, contact: string): Promise<NotePage> {
+  const params = new URLSearchParams({ workspace });
+  return request<NotePage>(`/api/conversations/${encodeURIComponent(contact)}/notes?${params.toString()}`);
+}
+
+export function addNote(workspace: string, contact: string, ciphertext: string, iv: string): Promise<NoteDTO> {
+  const params = new URLSearchParams({ workspace });
+  return request<NoteDTO>(`/api/conversations/${encodeURIComponent(contact)}/notes?${params.toString()}`, {
+    method: 'POST',
+    body: JSON.stringify({ ciphertext, iv }),
+  });
+}
