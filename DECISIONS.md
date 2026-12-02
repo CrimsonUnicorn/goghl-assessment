@@ -21,15 +21,33 @@ webhook idempotency, the claim race, and reply idempotency.
 - **Elasticsearch search (8.3)** and **Paybox billing (8.4)** — not
   attempted; out of time budget, and both were explicitly last-priority per
   the brief's own ordering.
-- **`npm run check` / `check:full` were not run** in this session due to
-  time running out before the submission deadline. Every piece of logic was
-  built against the exact contracts in `BRIEF.md`/`PIGEON.md` and exercised
-  with targeted manual tests and the `node --test` suite, but the full
-  grading harness (including the level 2/3 crash and multi-copy scenarios)
-  has not been run end-to-end. `CHECK_REPORT.json` is therefore not
-  included — see `SUBMISSION.md`'s own allowance for this case.
-- **Multi-copy takeover (7.4)** is implemented (Mongo-leased outbox rows)
-  but not verified against a real two-process run under load.
+- **`npm run check:full` was not run** — ran out of time before the
+  deadline to also do the full ~4 minute run and commit `CHECK_REPORT.json`,
+  per `SUBMISSION.md`'s own allowance for this case. Instead, ran the quick
+  check split by level:
+  - **Level 1** (one instance, bad network): **24/24** — webhook
+    idempotency/ordering/isolation, forged/stale rejection, outbound
+    exactly-once with `Idempotency-Key`, `Retry-After` honored, status
+    lifecycle, six-concurrent-claims atomicity, outage recovery.
+  - **Level 5** (login, tenant isolation, real time, 2 instances): **15/15**
+    — IdP login, `401`/`403` correctly enforced, WS refuses unauthorized
+    upgrades, live delivery, and reconnect replay with **zero duplicate or
+    missed frames** (validates the Task 5.4 race fix).
+  - **Level 2** (crash safety): **11/14**. All reply/outbox crash-safety
+    checks passed (**7/7**: delivered-exactly-once and correct final status
+    across a kill -9 mid-reply-batch). **Failed**: `crash_inbound_complete`
+    — only 46 of 175 inbound webhook messages were present after a
+    kill -9-and-restart during an inbound flood (down for 4s). Outbound
+    (Task 4's outbox pattern) recovers fully because *we* control retrying
+    against Pigeon; inbound delivery retry is Pigeon's responsibility, and
+    whatever it sent while our server was literally down was not
+    recovered — there's no reconciliation/backfill pull from Pigeon on our
+    side to catch up on what was missed while down, only replay of what we
+    already received. This is a real, unfixed gap, not a design choice.
+  - **Level 3** (multi-copy) was not run — out of time. The underlying
+    pieces (Redis-backed `seq`/rate-limit/claim/outbox-lease, no
+    per-process state) are in place per `TASK.md`'s Task 7 notes, but this
+    was not exercised against the check's actual load balancer.
 
 ## Known accepted gaps
 
