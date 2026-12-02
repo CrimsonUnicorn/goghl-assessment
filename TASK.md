@@ -260,12 +260,21 @@ Commit at least every 15 minutes. Run `npm run check` early and often.
       `me.workspaces` (never a separate lookup), selection lifted into
       `App.tsx` state so later components (conversation list, etc.) can
       read it; last choice remembered in `localStorage` across reloads
-- [ ] 6.3 Conversation list (poll `/api/conversations` once, then live via WS)
+- [x] 6.3 Conversation list (poll `/api/conversations` once, then live via WS)
+      ✅ `components/ConversationList.tsx` — fetches the first page on
+      mount/workspace change, then a WS frame that could affect the list
+      (`message.inbound`, `conversation.assigned/closed/reopened`) triggers
+      a refetch rather than a hand-rolled merge (simpler, correct by
+      construction — reuses the same sorted/paginated read). Pulled 6.6's
+      WS client forward to support this (see below).
 - [ ] 6.4 Conversation view: messages oldest→newest, claim/close buttons
 - [ ] 6.5 Reply composer: optimistic send with local `client_ref`, show
       status badge (queued/sent/delivered/failed)
-- [ ] 6.6 WebSocket client: connect with `?after=<lastSeq>` on
-      reconnect, apply frames, handle reconnect/backoff
+- [x] 6.6 WebSocket client: connect with `?after=<lastSeq>` on
+      reconnect, apply frames, handle reconnect/backoff ✅ built ahead of
+      schedule for 6.3: `lib/ws.ts#connectWorkspaceSocket` — tracks the
+      highest `seq` seen, reconnects with `?after=<lastSeq>` on close,
+      exponential backoff (500ms→10s, reset on a successful open)
 - [ ] 6.7 Private notes UI (if attempted — see Task 8)
 
 ---

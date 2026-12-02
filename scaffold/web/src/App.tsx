@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ConversationList } from './components/ConversationList';
 import { WorkspaceSwitcher } from './components/WorkspaceSwitcher';
 import { getMe, type Me } from './lib/api';
 
@@ -15,6 +16,7 @@ export function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [loading, setLoading] = useState(true);
   const [workspace, setWorkspace] = useState<string>('');
+  const [selectedContact, setSelectedContact] = useState<string | null>(null);
 
   useEffect(() => {
     getMe()
@@ -33,6 +35,7 @@ export function App() {
 
   function selectWorkspace(id: string) {
     setWorkspace(id);
+    setSelectedContact(null); // the previously selected conversation belongs to a different workspace
     localStorage.setItem(LAST_WORKSPACE_KEY, id);
   }
 
@@ -58,6 +61,16 @@ export function App() {
       <p>
         Signed in as <code>{me.sub}</code>
       </p>
+      {workspace && (
+        <div style={{ display: 'flex', gap: 24, marginTop: 16 }}>
+          <div style={{ flex: '0 0 280px', border: '1px solid #ddd', borderRadius: 4 }}>
+            <ConversationList workspace={workspace} selected={selectedContact} onSelect={setSelectedContact} />
+          </div>
+          <div style={{ flex: 1 }}>
+            {selectedContact ? <p>Conversation view for {selectedContact} — coming in Task 6.4.</p> : <p>Pick a conversation.</p>}
+          </div>
+        </div>
+      )}
     </main>
   );
 }

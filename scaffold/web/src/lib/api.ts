@@ -46,3 +46,23 @@ export async function getMe(): Promise<Me | null> {
     throw e;
   }
 }
+
+// --- Task 6.3: conversation list ---------------------------------------------
+
+export type ConversationStatus = 'open' | 'closed';
+export interface ConversationDTO {
+  contact: string;
+  assignee: string | null;
+  status: ConversationStatus;
+  lastActivityAt: string;
+}
+export interface ConversationPage {
+  items: ConversationDTO[];
+  nextCursor: string | null;
+}
+
+export function listConversations(workspace: string, opts: { cursor?: string } = {}): Promise<ConversationPage> {
+  const params = new URLSearchParams({ workspace });
+  if (opts.cursor) params.set('cursor', opts.cursor);
+  return request<ConversationPage>(`/api/conversations?${params.toString()}`);
+}
