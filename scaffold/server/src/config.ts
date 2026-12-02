@@ -35,4 +35,12 @@ export const config = {
     publishableKey: env('PAYBOX_PUBLISHABLE_KEY', 'pk_test_paybox_9a7b3e'),
     webhookSecret: env('PAYBOX_WEBHOOK_SECRET', 'whsec_paybox_dev'),
   },
+  session: {
+    cookieName: env('SESSION_COOKIE_NAME', 'sb_sid'),
+    ttlSeconds: Number(env('SESSION_TTL_SECONDS', String(7 * 24 * 3600))),
+  },
+  webhook: {
+    // Pigeon: reject timestamps older than this (PIGEON.md says five minutes).
+    toleranceSeconds: Number(env('PIGEON_TOLERANCE_SECONDS', '300')),
+  },
 };
