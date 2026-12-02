@@ -255,7 +255,11 @@ Commit at least every 15 minutes. Run `npm run check` early and often.
       `/auth/login` when there's no session; after the server-side OIDC
       callback redirects back, `/api/me` succeeds and the signed-in view
       renders
-- [ ] 6.2 Workspace switcher (from `workspaces` claim)
+- [x] 6.2 Workspace switcher (from `workspaces` claim) ✅
+      `components/WorkspaceSwitcher.tsx` — options straight from
+      `me.workspaces` (never a separate lookup), selection lifted into
+      `App.tsx` state so later components (conversation list, etc.) can
+      read it; last choice remembered in `localStorage` across reloads
 - [ ] 6.3 Conversation list (poll `/api/conversations` once, then live via WS)
 - [ ] 6.4 Conversation view: messages oldest→newest, claim/close buttons
 - [ ] 6.5 Reply composer: optimistic send with local `client_ref`, show

@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
+import { WorkspaceSwitcher } from './components/WorkspaceSwitcher';
 import { getMe, type Me } from './lib/api';
 
-const shell: React.CSSProperties = { font: '16px system-ui', maxWidth: 560, margin: '80px auto' };
+const shell: React.CSSProperties = { font: '16px system-ui', maxWidth: 720, margin: '40px auto' };
+
+const LAST_WORKSPACE_KEY = 'sb_last_workspace';
 
 // Task 6.1: login gate. `/api/me` tells us whether there's a valid session;
 // `401` (returned as `null` by `getMe`) means "log in", anything else means
@@ -11,12 +14,27 @@ const shell: React.CSSProperties = { font: '16px system-ui', maxWidth: 560, marg
 export function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [loading, setLoading] = useState(true);
+  const [workspace, setWorkspace] = useState<string>('');
 
   useEffect(() => {
     getMe()
-      .then(setMe)
+      .then((user) => {
+        setMe(user);
+        if (user && user.workspaces.length > 0) {
+          // Task 6.2: default to whichever workspace was active last time,
+          // falling back to the first one this user is a member of.
+          const remembered = localStorage.getItem(LAST_WORKSPACE_KEY);
+          const initial = user.workspaces.find((w) => w.id === remembered)?.id ?? user.workspaces[0].id;
+          setWorkspace(initial);
+        }
+      })
       .finally(() => setLoading(false));
   }, []);
+
+  function selectWorkspace(id: string) {
+    setWorkspace(id);
+    localStorage.setItem(LAST_WORKSPACE_KEY, id);
+  }
 
   if (loading) {
     return <main style={shell}>Loading…</main>;
@@ -33,11 +51,13 @@ export function App() {
 
   return (
     <main style={shell}>
-      <h1>Switchboard</h1>
+      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h1 style={{ margin: 0 }}>Switchboard</h1>
+        <WorkspaceSwitcher workspaces={me.workspaces} value={workspace} onChange={selectWorkspace} />
+      </header>
       <p>
         Signed in as <code>{me.sub}</code>
       </p>
-      <p>Workspaces: {me.workspaces.map((w) => `${w.id} (${w.role})`).join(', ') || 'none'}</p>
     </main>
   );
 }
