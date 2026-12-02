@@ -100,39 +100,71 @@ Commit at least every 15 minutes. Run `npm run check` early and often.
 
 ---
 
-## Task 2 — Webhook ingestion (Pigeon → you)
-- [ ] 2.1 `POST /webhooks/pigeon`: verify signature → `401` if bad/missing
-- [ ] 2.2 Reject timestamps > 5 min old → `401`
-- [ ] 2.3 Parse body; unparsable → `400` (never `5xx`)
-- [ ] 2.4 Idempotent storage by event `id`: if already processed, `2xx`
-      immediately without reprocessing (dedupe table, unique index)
-- [ ] 2.5 Unknown `type` → `2xx`, ignore
-- [ ] 2.6 Unknown `workspace` → `2xx`, ignore
-- [ ] 2.7 `message.inbound`: upsert conversation, append message, bump
+## Task 2 — Webhook ingestion (Pigeon → you) — code complete, unverified by `npm run check`
+- [x] 2.1 `POST /webhooks/pigeon`: verify signature → `401` if bad/missing ✅
+      (`verifyPigeonSignature`, reused from Task 1)
+- [x] 2.2 Reject timestamps > 5 min old → `401` ✅ (tolerance check inside
+      `verifyPigeonSignature`)
+- [x] 2.3 Parse body; unparsable → `400` (never `5xx`) ✅
+- [x] 2.4 Idempotent storage by event `id`: if already processed, `2xx`
+      immediately without reprocessing (dedupe table, unique index) ✅
+      `webhook_events` insert, `_id = event.id`, duplicate-key → `2xx`
+- [x] 2.5 Unknown `type` → `2xx`, ignore ✅ recorded in the dedupe table,
+      no dispatch
+- [x] 2.6 Unknown `workspace` → `2xx`, ignore ✅ checked against
+      `config.pigeon.apiKeys` before the dedupe write
+- [x] 2.7 `message.inbound`: upsert conversation, append message, bump
       workspace `seq`, broadcast `message.inbound` frame, respond `2xx`
-      within 5s even under burst load (enqueue + ack fast if needed)
-- [ ] 2.8 `message.status`: update outbound message status by
+      within 5s even under burst load (enqueue + ack fast if needed) ✅
+      `handleInbound()` — upsert `conversations`, insert `messages`,
+      `appendEvent()`. Response time under real burst load not yet
+      exercised by the check.
+- [x] 2.8 `message.status`: update outbound message status by
       `message_id`/`client_ref`; status for a message you never sent → `2xx`
       and ignore; handle `delivered` arriving before `sent` (use a status
-      rank, don't regress); broadcast `message.status` frame
-- [ ] 2.9 Handle duplicate/out-of-order/forged/replayed events correctly
-      under concurrent bursts (level 1)
+      rank, don't regress); broadcast `message.status` frame ✅
+      `handleStatus()` — rank-gated `findOneAndUpdate` on `outbox` by
+      `client_ref`; no match (unsent or regression) → silently ignored,
+      still `2xx`
+- [x] 2.9 Handle duplicate/out-of-order/forged/replayed events correctly
+      under concurrent bursts (level 1) ✅ by construction (dedupe +
+      rank-gated atomic updates + signature check); **not yet confirmed
+      against `npm run check -- --levels 1`** — stray dev-server
+      processes on 4000/4001 interrupted every run so far, re-run before
+      trusting this fully
+      — known accepted gap, deferred to Task 7: the dedupe row in
+      `webhook_events` is written *before* the message/outbox write, so a
+      crash in that exact window could ack a retry without reprocessing it
 
 ---
 
 ## Task 3 — Conversations & inbox
-- [ ] 3.1 Data model: conversation = `{workspace, contact, assignee,
-      status(open/closed), lastActivityAt}`
-- [ ] 3.2 `GET /api/conversations?workspace=<id>` — list, newest activity
-      first, paginated; `403` non-member, `401` no session
-- [ ] 3.3 `GET /api/conversations/:contact/messages?workspace=<id>` —
-      ordered oldest-first
-- [ ] 3.4 Claim: atomic compare-and-set (Mongo `findOneAndUpdate` with
+- [x] 3.1 Data model: conversation = `{workspace, contact, assignee,
+      status(open/closed), lastActivityAt}` ✅ formalized in
+      `services/conversations.ts` (`Conversation` type, `conversationId()`,
+      `toConversationDTO()`), consumed by `webhook.ts` and `routes/api.ts`
+- [x] 3.2 `GET /api/conversations?workspace=<id>` — list, newest activity
+      first, paginated; `403` non-member, `401` no session ✅
+      `listConversations()` — cursor-based (`lastActivityAt`+`_id`
+      tiebreak), 401/403 via existing `requireWorkspaceMember`
+- [x] 3.3 `GET /api/conversations/:contact/messages?workspace=<id>` —
+      ordered oldest-first ✅ `getMessages()` — same cursor approach,
+      walking forward in time
+- [x] 3.4 Claim: atomic compare-and-set (Mongo `findOneAndUpdate` with
       `assignee: null` filter, or Redis lock) so six concurrent claims
       resolve to exactly one winner; holder re-claiming → `200`; others →
-      `409`; broadcast `conversation.assigned`
-- [ ] 3.5 Close/reopen conversation endpoints
-- [ ] 3.6 Claim creates the conversation if the contact hasn't written yet
+      `409`; broadcast `conversation.assigned` ✅ `claim()` in
+      `services/conversations.ts`, wired into `POST
+      /api/conversations/:contact/claim` and `POST /__grader/claim`
+      (same function, per contract D). Not yet run against `npm run check`.
+- [x] 3.5 Close/reopen conversation endpoints ✅ `setStatus()` in
+      `services/conversations.ts`, wired into `POST
+      /api/conversations/:contact/close` and `.../reopen`; `404` if the
+      conversation doesn't exist; broadcasts `conversation.closed`/
+      `conversation.reopened`
+- [x] 3.6 Claim creates the conversation if the contact hasn't written yet
+      ✅ `claim()`'s `upsert: true` covers this for free — same call path
+      as 3.4
 
 ---
 

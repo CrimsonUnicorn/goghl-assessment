@@ -3,6 +3,7 @@ import { config } from '../config.js';
 import { getDb } from '../db.js';
 import { verifyPigeonSignature } from '../pigeon.js';
 import { appendEvent } from '../realtime/events.js';
+import { conversationId } from '../services/conversations.js';
 
 export const webhookRouter = Router();
 
@@ -85,7 +86,7 @@ async function handleInbound(db: Awaited<ReturnType<typeof getDb>>, event: Pigeo
   const occurredAt = new Date(event.occurred_at) || new Date();
 
   await db.collection('conversations').findOneAndUpdate(
-    { _id: `${workspace}|${contact}` as never },
+    { _id: conversationId(workspace, contact) as never },
     {
       $setOnInsert: { workspace, contact, assignee: null, status: 'open' },
       $set: { lastActivityAt: occurredAt },

@@ -23,6 +23,8 @@ export async function getDb(): Promise<Db> {
  *                    This is the durable record a crashed/restarted server
  *                    (or a different copy) resumes from.
  * - conversations    one per (workspace, contact). _id = `${workspace}|${contact}`.
+ *                    Shape defined once in `services/conversations.ts`
+ *                    (`Conversation` type, `conversationId()` helper).
  * - events_log       the durable, ordered, per-workspace feed the WebSocket
  *                    replays from after a reconnect (`seq` is assigned via
  *                    Redis INCR so it is monotonic across every copy).
