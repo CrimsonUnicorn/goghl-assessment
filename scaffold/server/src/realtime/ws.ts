@@ -3,9 +3,24 @@ import type { Socket } from 'node:net';
 import { WebSocket, WebSocketServer } from 'ws';
 import { getSession, readSidFromRequest } from '../auth/session.js';
 import { getSubscriber } from '../redis.js';
-import { channelFor, replayAfter, workspaceFromChannel } from './events.js';
+import { channelFor, replayAfter, workspaceFromChannel, type Frame } from './events.js';
 
-const byWorkspace = new Map<string, Set<WebSocket>>();
+// Per-connection state used to make the replay → live hand-off gap-free and
+// duplicate-free (Task 5.4):
+//
+// - `lastSeq`: the highest `seq` actually sent down this socket so far.
+//   Both the replay path and the live-push path check against it before
+//   sending, so the exact same frame is never delivered twice no matter how
+//   the two interleave.
+// - `ready`/`buffer`: while a replay is in flight, live frames that arrive
+//   for this socket are queued instead of sent immediately — subscribing to
+//   the live channel happens *before* the replay query runs, so nothing in
+//   between is missed, and queueing (instead of sending right away) keeps
+//   frames arriving in order instead of a live frame jumping ahead of
+//   replayed history.
+type ConnState = { lastSeq: number; ready: boolean; buffer: string[] };
+
+const byWorkspace = new Map<string, Map<WebSocket, ConnState>>();
 let subscribed = false;
 
 function ensureSubscriber() {
@@ -17,18 +32,47 @@ function ensureSubscriber() {
     const workspace = workspaceFromChannel(channel);
     const sockets = byWorkspace.get(workspace);
     if (!sockets) return;
-    for (const ws of sockets) if (ws.readyState === ws.OPEN) ws.send(message);
+
+    const frame = safeParseFrame(message);
+    for (const [ws, state] of sockets) {
+      if (ws.readyState !== ws.OPEN) continue;
+      if (!state.ready) {
+        state.buffer.push(message);
+        continue;
+      }
+      if (frame && frame.seq <= state.lastSeq) continue; // already delivered (replay or an earlier live frame)
+      if (frame) state.lastSeq = frame.seq;
+      ws.send(message);
+    }
   });
 }
 
-function subscribeLocal(workspace: string, ws: WebSocket) {
-  let set = byWorkspace.get(workspace);
-  if (!set) byWorkspace.set(workspace, (set = new Set()));
-  set.add(ws);
+function safeParseFrame(message: string): Frame | null {
+  try {
+    return JSON.parse(message) as Frame;
+  } catch {
+    return null;
+  }
+}
+
+function subscribeLocal(workspace: string, ws: WebSocket, state: ConnState) {
+  let sockets = byWorkspace.get(workspace);
+  if (!sockets) byWorkspace.set(workspace, (sockets = new Map()));
+  sockets.set(ws, state);
   ws.on('close', () => {
-    set!.delete(ws);
-    if (set!.size === 0) byWorkspace.delete(workspace);
+    sockets!.delete(ws);
+    if (sockets!.size === 0) byWorkspace.delete(workspace);
   });
+}
+
+// Send a replayed/buffered frame only if it's newer than anything already
+// sent on this connection, and bump the watermark. Shared by the replay
+// loop and the buffer-flush loop so both honor the same dedupe rule.
+function sendIfNewer(ws: WebSocket, state: ConnState, raw: string, frame: Frame | null): void {
+  if (ws.readyState !== ws.OPEN) return;
+  if (frame && frame.seq <= state.lastSeq) return;
+  if (frame) state.lastSeq = frame.seq;
+  ws.send(raw);
 }
 
 function refuse(socket: Socket, status: number, message: string) {
@@ -44,7 +88,9 @@ function refuse(socket: Socket, status: number, message: string) {
  *   upgrade is refused (never opens).
  * - `after` replays everything the client missed (from the durable
  *   `events_log`) before the socket starts receiving live frames, so a
- *   reconnect never loses anything.
+ *   reconnect never loses anything — and nothing arrives twice: live frames
+ *   that land mid-replay are buffered then flushed, with every send
+ *   deduped against the highest `seq` already delivered.
  * - Live frames are fanned out through Redis pub/sub, so a browser connected
  *   to one copy of the server receives what a different copy processed.
  */
@@ -78,7 +124,11 @@ export function attachRealtime(server: Server) {
   });
 
   wss.on('connection', (ws: WebSocket, _req: IncomingMessage, ctx: { workspace: string; after: string | null }) => {
-    subscribeLocal(ctx.workspace, ws);
+    const hasAfter = ctx.after !== null && ctx.after !== '';
+    // No `after` -> nothing to replay, go live immediately. With `after`,
+    // stay "not ready" (buffering) until the replay below finishes.
+    const state: ConnState = { lastSeq: 0, ready: !hasAfter, buffer: [] };
+    subscribeLocal(ctx.workspace, ws, state);
 
     // Heartbeat so dead connections (network drop without a close frame) get
     // cleaned up instead of leaking.
@@ -93,14 +143,26 @@ export function attachRealtime(server: Server) {
     }, 30000);
     ws.on('close', () => clearInterval(interval));
 
-    if (ctx.after !== null && ctx.after !== '') {
+    if (hasAfter) {
       const afterSeq = Number(ctx.after);
-      replayAfter(ctx.workspace, Number.isFinite(afterSeq) ? afterSeq : 0)
+      const startSeq = Number.isFinite(afterSeq) ? afterSeq : 0;
+
+      const goLive = () => {
+        state.ready = true;
+        const buffered = state.buffer;
+        state.buffer = [];
+        for (const raw of buffered) sendIfNewer(ws, state, raw, safeParseFrame(raw));
+      };
+
+      replayAfter(ctx.workspace, startSeq)
         .then((frames) => {
-          for (const frame of frames) if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(frame));
+          for (const frame of frames) sendIfNewer(ws, state, JSON.stringify(frame), frame);
+          goLive();
         })
         .catch(() => {
-          /* best effort: a replay failure should not drop the live connection */
+          // Best effort: a replay failure shouldn't strand the connection in
+          // "buffering forever" — go live anyway so at least new events flow.
+          goLive();
         });
     }
   });

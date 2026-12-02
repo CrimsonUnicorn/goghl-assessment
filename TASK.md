@@ -223,13 +223,28 @@ Commit at least every 15 minutes. Run `npm run check` early and often.
       Now exercised by real traffic — Tasks 2/3/4 (webhook inbound/status,
       claim/close/reopen, reply status transitions) all call `appendEvent`,
       so the log isn't sitting empty anymore.
-- [ ] 5.2 Broadcast helper: write event with next `seq` → persist → publish
+- [x] 5.2 Broadcast helper: write event with next `seq` → persist → publish
       to Redis channel → all server copies push to their connected sockets
-- [ ] 5.3 `GET /ws?workspace=<id>` — reject upgrade without session or
-      without membership
-- [ ] 5.4 `?after=<seq>` replay of missed frames before going live, no gaps
-      no duplicates
-- [ ] 5.5 Heartbeat/ping-pong so dead sockets are cleaned up
+      ✅ `appendEvent()` is exactly this (write → persist → publish);
+      `realtime/ws.ts`'s `psubscribe('events:*')` + per-process
+      `byWorkspace` map is the "every copy pushes to its own connected
+      sockets" half — built in Task 1, now carrying real traffic.
+- [x] 5.3 `GET /ws?workspace=<id>` — reject upgrade without session or
+      without membership ✅ `ws.ts`'s `upgrade` handler: no session → `401`,
+      not a member → `403`, before `handleUpgrade` ever runs (built Task 1).
+- [x] 5.4 `?after=<seq>` replay of missed frames before going live, no gaps
+      no duplicates ✅ **fixed a real race while verifying this task**: the
+      socket was subscribed to live events *before* its replay query ran, so
+      an event landing in that window could be delivered twice (once live,
+      once via replay). `ws.ts` now tracks a per-connection `lastSeq`
+      watermark — every send (replay or live) is deduped against it — and
+      buffers live frames that arrive while a replay is in flight, flushing
+      them (filtered through the same watermark) once replay completes. No
+      gap: the socket subscribes to live *before* the replay query runs, so
+      nothing in between is ever missed, just possibly buffered briefly.
+- [x] 5.5 Heartbeat/ping-pong so dead sockets are cleaned up ✅ 30s
+      ping/terminate-if-no-pong loop per connection, cleared on close (built
+      Task 1)
 
 ---
 
